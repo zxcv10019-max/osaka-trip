@@ -2535,11 +2535,17 @@ body #cartridgePage #cartridgeStatus,#cfDialog #cfCaption{font-size:13px!importa
       <option value="">全部工程人員</option>
     </select>
     <input type="text" id="listCustomerFilter" placeholder="🔍 搜尋客編 / 客名 / 施工項目" style="min-width:200px;" oninput="renderJobList()">
+    <div class="dispatch-query">
     <button onclick="renderJobList()">查詢</button>
     <button onclick="clearListFilter()" style="background:#888;">清除篩選</button>
+    </div>
+    <div class="dispatch-exports" role="group" aria-label="派工 Excel 匯入與匯出">
     <button class="import-btn" onclick="document.getElementById('jobExcelFile').click()">匯入派工 Excel</button>
     <input type="file" id="jobExcelFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="importJobsExcel(event)">
     <button class="export-btn" onclick="exportJobs()">匯出派工 Excel</button>
+    <button type="button" class="export-btn" id="exportAllJobs" onclick="exportJobs('all')" title="不限日期及畫面篩選，包含尚未排定日期的暫押派工">匯出全部派工</button>
+    <button type="button" class="export-btn" id="exportLastMonthJobs" onclick="exportJobs('previous')" title="依台灣時間匯出上個完整月份的排工，不套用畫面篩選">匯出上月派工</button>
+    </div>
   </div>
   <div id="listFilterBadge" style="padding:6px 12px;font-size:13px;color:#555;display:none;"></div>
 
@@ -6029,23 +6035,34 @@ function getExportDateRange(){
   return {startDate,endDate};
 }
 
-function exportJobs(){
-  const {startDate,endDate}=getExportDateRange();
+function previousDispatchMonth(now=new Date()){
+  const parts=new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit"}).formatToParts(now);
+  const value=kind=>Number(parts.find(p=>p.type===kind).value);
+  const y=value("year"),m=value("month");
+  const iso=d=>d.toISOString().slice(0,10);
+  return {startDate:iso(new Date(Date.UTC(y,m-2,1))),endDate:iso(new Date(Date.UTC(y,m-1,0)))};
+}
+
+function exportJobs(scope="range"){
+  const all=scope==="all",previous=scope==="previous";
+  const {startDate,endDate}=all?{startDate:"",endDate:""}:previous?previousDispatchMonth():getExportDateRange();
   if(startDate && endDate && startDate>endDate){
     alert("匯出起日不可大於迄日");
     return;
   }
-  const exportList = jobs.filter(j=>{
-    const d=String(j.date||"");
+  const exportList = all ? jobs.slice() : jobs.filter(j=>{
+    const d=previous ? normalizeExcelDate(j.date) : String(j.date||"");
+    if(previous && !/^\d{4}-\d{2}-\d{2}$/.test(d))return false;
     if(startDate && d<startDate) return false;
     if(endDate && d>endDate) return false;
     return true;
   });
 
   if(exportList.length===0){
-    alert("此日期區間沒有派工資料");
+    alert(all?"目前沒有派工資料":previous?startDate.slice(0,7)+" 沒有派工資料":"此日期區間沒有派工資料");
     return;
   }
+  if(typeof XLSX==="undefined"){alert("Excel 套件尚未載入，請確認網路後重新整理。");return;}
 
   const data=exportList.map(j=>({
     "工程人員":j.engineer,
@@ -6073,7 +6090,9 @@ function exportJobs(){
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,"派工資料");
   let fileName="派工資料.xlsx";
-  if(startDate || endDate){
+  if(all)fileName="全部派工.xlsx";
+  else if(previous)fileName="上月派工_"+startDate.slice(0,7)+".xlsx";
+  else if(startDate || endDate){
     fileName=`派工資料_${startDate||"不限"}_${endDate||"不限"}.xlsx`;
   }
   XLSX.writeFile(wb,fileName);
@@ -13717,6 +13736,14 @@ body.ops-shell .toolbar button:not(.delete):not(.clear-btn):not(.import-btn):not
 body.ops-shell #scheduleRangeModeBtn,body.ops-shell #scheduleViewModeBtn,body.ops-shell #schedulePrevBtn,body.ops-shell #scheduleNextBtn{background:#eef3f8!important;color:#526982!important;border:1px solid #e0e7ef!important;}
 body.ops-shell .import-btn{background:#39786c!important;color:#fff!important;}
 body.ops-shell .export-btn{background:#5f7090!important;color:#fff!important;}
+#listPage .dispatch-query{display:flex;align-items:stretch;gap:8px}
+#listPage .dispatch-query button{white-space:nowrap}
+#listPage .dispatch-exports{display:flex;align-items:stretch;gap:7px;flex-wrap:wrap;max-width:100%}
+body #listPage .dispatch-exports button{white-space:nowrap;width:auto!important}
+body #listPage #exportAllJobs,body #listPage #exportLastMonthJobs{background:#edf3fa!important;color:#234f77!important;border:1px solid #bdcfe2!important}
+body #listPage #exportAllJobs:hover,body #listPage #exportLastMonthJobs:hover{background:#dceafa!important;border-color:#789ebf!important}
+@media(max-width:900px){body #listPage .dispatch-exports{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
+
 body.ops-shell .clear-btn,body.ops-shell button[onclick*="clearAllJobs"]{background:#fff3f2!important;color:#a34c49!important;border:1px solid #efd2d0!important;}
 body.ops-shell .summary,body.ops-shell #scheduleCalendarView>.summary{border:1px solid var(--ops-line)!important;background:#fff!important;border-radius:9px!important;margin:12px 0!important;padding:12px 14px!important;font-size:12px!important;color:#52667c;box-shadow:var(--ops-shadow);}
 body.ops-shell .badge{border:0!important;background:#edf3f8!important;color:#4f6985;padding:4px 10px;font-size:11px;margin:2px 4px;}
